@@ -20,15 +20,18 @@ var (
 type Store struct {
 	mu   sync.RWMutex
 	next uint64
-	urls map[string]string
+	urls map[string]string // code -> URL
+	// codes maps a URL to its code, so repeated Adds are idempotent.
+	codes map[string]string
 }
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
-	return &Store{urls: make(map[string]string)}
+	return &Store{urls: make(map[string]string), codes: make(map[string]string)}
 }
 
-// Add saves target and returns its new short code.
+// Add saves target and returns its short code. If target (compared as an
+// exact string) was added before, the existing code is returned.
 func (s *Store) Add(target string) (string, error) {
 	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
@@ -37,9 +40,13 @@ func (s *Store) Add(target string) (string, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if code, ok := s.codes[target]; ok {
+		return code, nil
+	}
 	s.next++
 	code := strconv.FormatUint(s.next, 36)
 	s.urls[code] = target
+	s.codes[target] = code
 	return code, nil
 }
 
