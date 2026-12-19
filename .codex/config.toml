@@ -1,0 +1,5 @@
+# Lokale Codex-Sessions lesen nur, Änderungen macht der Agent der Code Factory
+sandbox_mode = "read-only"
+
+[mcp_servers.code-factory]
+url = "http://127.0.0.1:8083/mcp"
