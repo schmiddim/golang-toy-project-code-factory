@@ -12,4 +12,21 @@ curl http://127.0.0.1:8080/links/1                                   # {"code":"
 
 `GET /links/{code}` liefert die gespeicherte URL als JSON (Status 200), bei unbekanntem Code Status 404.
 
+## Container-Image
+
+```sh
+docker build -t url-shortener .
+docker run --rm -p 8080:8080 url-shortener
+```
+
+Das Image läuft als Nicht-Root (65532) und lauscht im Container auf `:8080`. Das Programm selbst lauscht ohne `-addr` weiterhin nur auf `127.0.0.1:8080`.
+
+## End-to-End-Tests
+
+Die Tests unter `test/e2e` laufen gegen einen bereits laufenden Server (z. B. den Container oben). Ohne `E2E_BASE_URL` schlagen sie fehl. Sie warten bis zu 30 Sekunden auf `GET /healthz` und brauchen keinen leeren Server.
+
+```sh
+E2E_BASE_URL=http://127.0.0.1:8080 go test -tags e2e -count=1 ./test/e2e/...
+```
+
 Regeln und Testbefehle stehen in [AGENTS.md](AGENTS.md).
