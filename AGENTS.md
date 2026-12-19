@@ -46,3 +46,13 @@ Die CI führt zusätzlich `go test -race ./...` und die Integrationstests aus:
 ```sh
 go test -tags integration -count=1 ./test/integration/...
 ```
+
+Container-Image und End-to-End-Tests (Docker ist in der Sandbox nicht verfügbar):
+
+```sh
+docker build -t url-shortener . && docker run --rm -p 8080:8080 url-shortener
+E2E_BASE_URL=http://127.0.0.1:8080 go test -tags e2e -count=1 ./test/e2e/...   # gegen laufenden Server
+go vet -tags e2e ./...
+```
+
+Die E2E-Tests schlagen ohne `E2E_BASE_URL` fehl (kein Skip) und müssen auch gegen einen nicht leeren Server laufen.
