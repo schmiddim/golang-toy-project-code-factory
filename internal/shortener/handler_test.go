@@ -64,3 +64,30 @@ func TestGetLinkBody(t *testing.T) {
 		t.Errorf("body = %v", got)
 	}
 }
+
+func TestHandlerSameURLSameCode(t *testing.T) {
+	h := NewHandler(NewStore())
+	post := func(url string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/links", strings.NewReader(`{"url":"`+url+`"}`)))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusCreated, rec.Body)
+		}
+		var resp struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp.Code
+	}
+
+	first := post("https://example.com/a")
+	if again := post("https://example.com/a"); again != first {
+		t.Errorf("repeated POST code = %q, want %q", again, first)
+	}
+	if other := post("https://example.com/b"); other == first {
+		t.Errorf("different URL got same code %q", other)
+	}
+}

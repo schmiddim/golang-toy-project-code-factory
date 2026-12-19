@@ -2,6 +2,7 @@ package shortener
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 )
@@ -42,9 +43,9 @@ func TestStoreConcurrentAddsGetUniqueCodes(t *testing.T) {
 	s := NewStore()
 	codes := make(chan string, n)
 	var wg sync.WaitGroup
-	for range n {
+	for i := range n {
 		wg.Go(func() {
-			code, err := s.Add("https://example.com")
+			code, err := s.Add(fmt.Sprintf("https://example.com/%d", i))
 			if err != nil {
 				t.Error(err)
 			}
@@ -60,5 +61,78 @@ func TestStoreConcurrentAddsGetUniqueCodes(t *testing.T) {
 			t.Errorf("duplicate code %q", code)
 		}
 		seen[code] = true
+	}
+}
+
+func TestStoreAddSameURLReturnsSameCode(t *testing.T) {
+	s := NewStore()
+	first, err := s.Add("https://example.com/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Add("https://example.com/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != first {
+		t.Errorf("second Add = %q, want %q", again, first)
+	}
+}
+
+func TestStoreRepeatedAddConsumesNoCode(t *testing.T) {
+	s := NewStore()
+	a, _ := s.Add("https://example.com/a")
+	s.Add("https://example.com/a")
+	s.Add("https://example.com/a")
+	b, _ := s.Add("https://example.com/b")
+	if a != "1" || b != "2" {
+		t.Errorf("codes = %q, %q; want \"1\", \"2\"", a, b)
+	}
+}
+
+func TestStoreAddComparesExactString(t *testing.T) {
+	s := NewStore()
+	a, _ := s.Add("https://example.com")
+	b, _ := s.Add("https://example.com/")
+	c, _ := s.Add("https://EXAMPLE.com")
+	if a == b || a == c || b == c {
+		t.Errorf("codes should differ: %q %q %q", a, b, c)
+	}
+}
+
+func TestStoreInvalidURLConsumesNoCode(t *testing.T) {
+	s := NewStore()
+	if _, err := s.Add("nope"); !errors.Is(err, ErrInvalidURL) {
+		t.Errorf("error = %v, want ErrInvalidURL", err)
+	}
+	if code, _ := s.Add("https://example.com"); code != "1" {
+		t.Errorf("code = %q, want \"1\"", code)
+	}
+}
+
+func TestStoreConcurrentAddsSameURLGetSameCode(t *testing.T) {
+	const n = 100
+	s := NewStore()
+	codes := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			code, err := s.Add("https://example.com")
+			if err != nil {
+				t.Error(err)
+			}
+			codes <- code
+		})
+	}
+	wg.Wait()
+	close(codes)
+
+	for code := range codes {
+		if code != "1" {
+			t.Errorf("code = %q, want \"1\"", code)
+		}
+	}
+	if next, _ := s.Add("https://example.com/other"); next != "2" {
+		t.Errorf("next code = %q, want \"2\"", next)
 	}
 }
