@@ -45,34 +45,70 @@ jobs:
       - run: go test -tags integration -count=1 ./test/integration/...
 
   image:
-    # Testet das Image, das ausgeliefert wird, nicht nur den Quellcode
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Baut im BuildKit der Code Factory und lädt das Image nach ghcr.io
+    runs-on: code-factory-go
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Der Commit selbst, nicht der Merge mit main: Die Vorschau sucht nach ihm
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bei ghcr.io anmelden
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Image bauen und hochladen
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          docker buildx create --name factory --driver remote --use tcp://buildkitd.buildkit:1234
+          docker buildx build --progress plain --push --tag "ghcr.io/${GITHUB_REPOSITORY,,}:$SHA" .
+      - name: Vorschau freigeben
+        # Argo CD rollt nur Pull Requests mit diesem Label aus
+        if: github.event_name == 'pull_request'
+        env:
+          TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: >
+          curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $TOKEN"
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels"
+          -d '{"labels":["preview"]}'
+
+  e2e:
+    # Testet das ausgerollte Image in der Vorschau-Umgebung des Pull Requests
+    if: github.event_name == 'pull_request'
+    needs: image
+    runs-on: code-factory-go
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: go.mod
       - run: go vet -tags e2e ./...
-      - name: Image bauen
-        run: docker build -t app:test .
-      - name: Image starten
-        # So streng, wie es auch in Kubernetes laufen soll
-        run: >
-          docker run -d --name app --read-only --cap-drop ALL
-          --security-opt no-new-privileges --memory 128m
-          -p 127.0.0.1:8080:8080 app:test
-      - name: End-to-End-Tests
+      - name: Auf die Vorschau warten
+        # Der Name enthält den Commit, ein alter Stand antwortet hier also nie
         env:
-          E2E_BASE_URL: http://127.0.0.1:8080
-        run: go test -tags e2e -count=1 -v ./test/e2e/...
-      - name: Sauberes Beenden
+          SHA: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          NAMESPACE: preview-golang-toy-project-code-factory
         run: |
-          docker stop --time 10 app
-          test "$(docker inspect --format '{{.State.ExitCode}}' app)" = 0
-      - name: Logs
-        if: always()
-        run: docker logs app
+          url="http://app-pr-$NUMBER-${SHA:0:7}.$NAMESPACE"
+          echo "E2E_BASE_URL=$url" >> "$GITHUB_ENV"
+          for _ in $(seq 150); do
+            curl -fs -o /dev/null --max-time 2 "$url/healthz" && exit 0
+            sleep 2
+          done
+          echo "::error::$url antwortet nicht. Meist startet das Image nicht oder deploy/ ist fehlerhaft."
+          exit 1
+      - name: End-to-End-Tests
+        run: go test -tags e2e -count=1 -v ./test/e2e/...
