@@ -99,3 +99,43 @@ func TestCreateAndFollowLink(t *testing.T) {
 		t.Errorf("Location = %q", got)
 	}
 }
+
+func TestGetLinkInfo(t *testing.T) {
+	base := startServer(t)
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	resp, err := client.Post(base+"/links", "application/json", strings.NewReader(`{"url":"https://example.com/y"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var created struct{ Code string }
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := client.Get(base + "/links/" + created.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer info.Body.Close()
+	if info.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want %d", info.StatusCode, http.StatusOK)
+	}
+	var got struct{ Code, URL string }
+	if err := json.NewDecoder(info.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != created.Code || got.URL != "https://example.com/y" {
+		t.Errorf("body = %+v", got)
+	}
+
+	missing, err := client.Get(base + "/links/unknown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer missing.Body.Close()
+	if missing.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown code: status %d, want %d", missing.StatusCode, http.StatusNotFound)
+	}
+}
