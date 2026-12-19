@@ -43,3 +43,36 @@ jobs:
           cache-dependency-path: go.mod
       - run: go vet -tags integration ./...
       - run: go test -tags integration -count=1 ./test/integration/...
+
+  image:
+    # Testet das Image, das ausgeliefert wird, nicht nur den Quellcode
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+      - run: go vet -tags e2e ./...
+      - name: Image bauen
+        run: docker build -t app:test .
+      - name: Image starten
+        # So streng, wie es auch in Kubernetes laufen soll
+        run: >
+          docker run -d --name app --read-only --cap-drop ALL
+          --security-opt no-new-privileges --memory 128m
+          -p 127.0.0.1:8080:8080 app:test
+      - name: End-to-End-Tests
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+        run: go test -tags e2e -count=1 -v ./test/e2e/...
+      - name: Sauberes Beenden
+        run: |
+          docker stop --time 10 app
+          test "$(docker inspect --format '{{.State.ExitCode}}' app)" = 0
+      - name: Logs
+        if: always()
+        run: docker logs app
