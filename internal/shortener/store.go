@@ -60,3 +60,4 @@ func (s *Store) Lookup(code string) (string, error) {
 	}
 	return target, nil
 }
+// Gegenprobe

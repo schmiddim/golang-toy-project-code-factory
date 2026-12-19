@@ -11,4 +11,4 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/server /server
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/server", "-addr", ":8080"]
+ENTRYPOINT ["/server"]
