@@ -1,6 +1,7 @@
 package shortener
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,8 @@ func TestHandler(t *testing.T) {
 		{"create with bad URL", "POST", "/links", `{"url":"nope"}`, http.StatusBadRequest, ""},
 		{"redirect", "GET", "/" + code, "", http.StatusFound, "https://example.com"},
 		{"unknown code", "GET", "/unknown", "", http.StatusNotFound, ""},
+		{"link info", "GET", "/links/" + code, "", http.StatusOK, ""},
+		{"link info unknown code", "GET", "/links/unknown", "", http.StatusNotFound, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,5 +41,26 @@ func TestHandler(t *testing.T) {
 				t.Errorf("Location = %q, want %q", got, tt.location)
 			}
 		})
+	}
+}
+
+func TestGetLinkBody(t *testing.T) {
+	store := NewStore()
+	code, err := store.Add("https://example.com/a?b=c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	NewHandler(store).ServeHTTP(rec, httptest.NewRequest("GET", "/links/"+code, nil))
+
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q", got)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["code"] != code || got["url"] != "https://example.com/a?b=c" {
+		t.Errorf("body = %v", got)
 	}
 }

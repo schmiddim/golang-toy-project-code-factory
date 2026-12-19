@@ -17,6 +17,11 @@ type createResponse struct {
 	Code string `json:"code"`
 }
 
+type linkResponse struct {
+	Code string `json:"code"`
+	URL  string `json:"url"`
+}
+
 // NewHandler returns the HTTP API backed by store.
 func NewHandler(store *Store) http.Handler {
 	mux := http.NewServeMux()
@@ -43,6 +48,19 @@ func NewHandler(store *Store) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		if err := json.NewEncoder(w).Encode(createResponse{Code: code}); err != nil {
+			log.Printf("write response: %v", err)
+		}
+	})
+
+	mux.HandleFunc("GET /links/{code}", func(w http.ResponseWriter, r *http.Request) {
+		code := r.PathValue("code")
+		target, err := store.Lookup(code)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(linkResponse{Code: code, URL: target}); err != nil {
 			log.Printf("write response: %v", err)
 		}
 	})
